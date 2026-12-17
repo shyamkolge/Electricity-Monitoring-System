@@ -31,7 +31,7 @@ Per channel, from `FINAL_WORKING.ino`:
 | CSV migration | **Option A** — one unified `/current_log_v2.csv` with separate columns for both channels and one shared sequence stream; legacy `/ct1_log.csv`/`/ct2_log.csv` are preserved and not synchronized |
 | Channel fault | That channel's three values are omitted from live/batch JSON (or its CSV fields left empty); the other channel keeps reporting |
 | Clock | DS3231 is treated as UTC; SNTP corrects it when internet access exists |
-| Provisioning | Customer workflow from the app: after power-on a device with no saved Wi-Fi (or after repeated connection failures) opens the `Compressor_Monitor_Setup` hotspot; the phone detects it and opens a guided setup screen. Credentials posted to the hotspot are tested, stored in NVS, and the hotspot closes after the device joins. While online, the guided setup can also ask the device to reopen the setup hotspot. Backend URL and optional initial Wi-Fi live directly in `CompressorMonitorNet.ino`; device ID is derived from the ESP32 chip and the backend auto-registers it |
+| Provisioning | Customer workflow from the app: a device with no saved Wi-Fi (or after repeated connection failures) opens the `Compressor_Monitor_Setup` hotspot; the phone detects it and opens a guided setup screen. Credentials posted to the hotspot are tested, stored in NVS, and the hotspot closes after the device joins. While online, the app can alternatively send credentials directly through the backend (`POST /api/devices/:id/wifi` → `/wifi-config` → `/wifi-ack`) without switching the phone off its normal network; asking the device to reopen the setup hotspot remains a fallback. Backend URL and optional initial Wi-Fi live directly in `CompressorMonitorNet.ino`; device ID is derived from the ESP32 chip and the backend auto-registers it |
 | TLS | Plain HTTP for bench/LAN; `https://` support with optional pinned CA, otherwise `setInsecure()` with a boot warning |
 | Live cadence | every 5 s |
 | Sync poll | every 3 s |
@@ -273,8 +273,9 @@ POST /api/devices/{deviceId}/wifi   body: { "ssid": "Home WiFi", "password": "se
 never present in any response, log line, WebSocket message, or
 `registry.json`; the backend erases it from RAM when a terminal ACK arrives. A
 new POST replaces the previous request for that device and invalidates the old
-request ID. Disabled devices get `403`. `{ "action": "setup" }` asks an online
-ESP32 to open its local setup hotspot for reconfiguration; it carries no
+request ID. Disabled devices get `403`. The app uses this path to change Wi-Fi on
+an online ESP32 without leaving normal Wi-Fi. `{ "action": "setup" }` asks an
+online ESP32 to open its local setup hotspot as a fallback; it carries no
 password and is acknowledged as soon as the hotspot is opened.
 
 Device-facing:

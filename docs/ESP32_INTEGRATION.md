@@ -31,7 +31,7 @@ Per channel, from `FINAL_WORKING.ino`:
 | CSV migration | **Option A** — one unified `/current_log_v2.csv` with separate columns for both channels and one shared sequence stream; legacy `/ct1_log.csv`/`/ct2_log.csv` are preserved and not synchronized |
 | Channel fault | That channel's three values are omitted from live/batch JSON (or its CSV fields left empty); the other channel keeps reporting |
 | Clock | DS3231 is treated as UTC; SNTP corrects it when internet access exists |
-| Provisioning | Customer workflow from the app: after power-on a device with no saved Wi-Fi (or after repeated connection failures) opens the `Compressor_Monitor_Setup` hotspot; the phone detects it and opens a guided setup screen. Credentials posted to the hotspot are tested, stored in NVS, and the hotspot closes after the device joins. While online, the app can also relay credentials through the backend (`GET /wifi-config` poll about 5 s) or request setup mode to reconfigure. Backend URL and optional initial Wi-Fi remain in `esp32_secrets.h`; device ID is derived from the ESP32 chip and the backend auto-registers it |
+| Provisioning | Customer workflow from the app: after power-on a device with no saved Wi-Fi (or after repeated connection failures) opens the `Compressor_Monitor_Setup` hotspot; the phone detects it and opens a guided setup screen. Credentials posted to the hotspot are tested, stored in NVS, and the hotspot closes after the device joins. While online, the guided setup can also ask the device to reopen the setup hotspot. Backend URL and optional initial Wi-Fi live directly in `CompressorMonitorNet.ino`; device ID is derived from the ESP32 chip and the backend auto-registers it |
 | TLS | Plain HTTP for bench/LAN; `https://` support with optional pinned CA, otherwise `setInsecure()` with a boot warning |
 | Live cadence | every 5 s |
 | Sync poll | every 3 s |
@@ -76,11 +76,11 @@ Rules:
 
 ## 5. Configuration
 
-`esp32_secrets.h` (see `esp32/CompressorMonitorNet/esp32_secrets.h.example`):
+`CompressorMonitorNet.ino` (configuration block at the top of the sketch; no separate secrets header):
 
 | Symbol | Meaning |
 | --- | --- |
-| `WIFI_SSID`, `WIFI_PASSWORD` | Optional initial 2.4 GHz station credentials. Leave empty to start directly in local setup hotspot mode. Kept as fallback until NVS credentials are saved from the app. |
+| `WIFI_SSID`, `WIFI_PASSWORD` | Optional initial station credentials. Leave empty to start directly in local setup hotspot mode. Kept as fallback until NVS credentials are saved from the app. |
 | `SETUP_AP_SSID` | Name of the temporary setup hotspot. Defaults to `Compressor_Monitor_Setup`. |
 | `SETUP_AP_PASSWORD` | Optional WPA2 password (8-63 characters) for the setup hotspot. Leave empty for an open hotspot. |
 | `API_BASE_URL` | Default hosted `https://electricity-monitoring-system-0sfu.onrender.com`; can be set to `http://<computer-LAN-IP>:3000` or another `https://host` |
@@ -308,7 +308,11 @@ open setup mode from the app.
 ```http
 GET  /api/status
 -> { "deviceId", "firmwareVersion", "configured", "setupMode", "setupApSsid",
-     "connecting", "staConnected", "lastError" }
+     "connecting", "staConnected", "supports5GHz", "bandMode", "lastError",
+     "lastApplyStatus" }
+
+GET  /api/scan
+-> { "networks": [ { "ssid", "rssi", "channel", "secure" } ] }
 
 POST /api/wifi
 body: { "ssid": "Home WiFi", "password": "secret123" }
@@ -318,12 +322,15 @@ body: { "ssid": "Home WiFi", "password": "secret123" }
 ```
 
 `OPTIONS` is answered for browser/app CORS preflight. The AP is open by default;
-set `SETUP_AP_PASSWORD` in `esp32_secrets.h` for WPA2. The phone must be joined to
+set `SETUP_AP_PASSWORD` in `CompressorMonitorNet.ino` for WPA2. The phone must be joined to
 the setup hotspot to reach `192.168.4.1` and cannot reach the LAN backend at the
 same time. The app polls `/api/status` while active; when `setupMode` is true it
-opens the guided setup screen automatically. After successful join the ESP32
-saves NVS, closes the AP, joins the customer network, and live readings appear
-in the app. Failed attempts stay in setup mode with `lastError` visible.
+opens the guided setup screen automatically. After a successful local join the
+ESP32 saves NVS, reports `lastApplyStatus: "applied"` on `GET /api/status`, and holds
+the hotspot open for 8 seconds so the app can provide confirmed green success feedback
+before closing the AP and continuing on the customer network. Live readings then appear
+in the app after the phone rejoins normal Wi-Fi. Failed attempts stay in setup mode
+with `lastError` visible.
 
 ## 7. Loop structure
 

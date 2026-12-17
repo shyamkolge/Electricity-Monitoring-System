@@ -15,31 +15,36 @@
 #include <Preferences.h>
 #include <time.h>
 
-#if __has_include("esp32_secrets.h")
-#include "esp32_secrets.h"
-#endif
+// ==========================================
+// USER CONFIGURATION — edit these directly in this sketch.
+// No separate secrets header is used.
+// ==========================================
 
-#ifndef WIFI_SSID
+// Optional initial Wi-Fi network credentials. Leave empty to boot straight
+// into the local setup hotspot and enter Wi-Fi from the app. Credentials saved
+// from the app are stored in NVS and override these compile-time values.
 #define WIFI_SSID ""
-#endif
-#ifndef WIFI_PASSWORD
 #define WIFI_PASSWORD ""
-#endif
-#ifndef SETUP_AP_PASSWORD
-#define SETUP_AP_PASSWORD ""
-#endif
-#ifndef SETUP_AP_SSID
-#define SETUP_AP_SSID "Compressor_Monitor_Setup"
-#endif
-#ifndef API_BASE_URL
+
+// Backend URL reachable from the ESP32 (no trailing slash).
+// Hosted default: https://electricity-monitoring-system-0sfu.onrender.com
+// Local examples: http://192.168.1.10:3000, https://monitor.example.lan
 #define API_BASE_URL "https://electricity-monitoring-system-0sfu.onrender.com"
-#endif
-#ifndef DEVICE_ID
+
+// Optional: override the auto-derived device ID (cmp_<chip MAC>). Leave empty
+// to use the chip-derived ID.
 #define DEVICE_ID ""
-#endif
-#ifndef TLS_CA_CERT
+
+// Optional: WPA2 password (8-63 characters) for the local setup hotspot.
+// Leave empty for an open setup hotspot.
+#define SETUP_AP_PASSWORD ""
+
+// Name of the ESP32 setup hotspot shown during first-time setup or recovery.
+#define SETUP_AP_SSID "Compressor_Monitor_Setup"
+
+// Optional: PEM-encoded CA certificate for HTTPS certificate validation.
+// Leave empty to use setInsecure() on https URLs (the sketch logs a warning).
 #define TLS_CA_CERT ""
-#endif
 
 // ==========================================
 // NETWORK / LOG CONFIGURATION
@@ -47,7 +52,7 @@
 // FINAL_WORKING.ino. Nothing about the CT physics is changed here.
 // ==========================================
 
-static const char *FIRMWARE_VERSION = "2.2.0";
+static const char *FIRMWARE_VERSION = "2.4.2";
 static const char *LOG_FILE_V2 = "/current_log_v2.csv";
 static const char *CSV_HEADER_V2 =
   "Sequence,Timestamp_ISO,Date,Time,"
@@ -59,8 +64,12 @@ static const uint32_t SYNC_POLL_INTERVAL_MS = 3000;
 static const uint32_t HEARTBEAT_INTERVAL_MS = 15000;
 static const uint32_t WIFI_RETRY_MS = 15000;
 static const uint32_t WIFI_CONFIG_POLL_MS = 5000;
-static const uint32_t WIFI_APPLY_TIMEOUT_MS = 25000;
+static const uint32_t WIFI_APPLY_TIMEOUT_MS = 45000;
 static const uint32_t WIFI_VERIFY_RETRY_MS = 2000;
+// Keep the setup hotspot and local API up briefly after a successful local
+// apply so the app can read lastApplyStatus and show a confirmed success
+// message before the hotspot closes.
+static const uint32_t SETUP_SUCCESS_HOLD_MS = 8000;
 static const uint8_t WIFI_AP_AFTER_FAILURES = 2;
 static const uint32_t NTP_RETRY_MS = 300000;
 static const uint32_t NTP_RESYNC_MS = 6UL * 3600UL * 1000UL;
@@ -769,6 +778,10 @@ static bool deadlineActive(unsigned long deadline, unsigned long now) {
   return deadline != 0 && (int32_t)(now - deadline) < 0;
 }
 
+static bool deadlinePassed(unsigned long deadline, unsigned long now) {
+  return deadline != 0 && (int32_t)(now - deadline) >= 0;
+}
+
 static bool actionDue(unsigned long last, uint32_t interval, unsigned long now) {
   return last == 0 || (uint32_t)(now - last) >= interval;
 }
@@ -962,11 +975,60 @@ bool setupApActive = false;
 bool setupServerStarted = false;
 bool setupRoutesRegistered = false;
 String setupLastError;
+String setupLastApplyStatus;
+unsigned long setupSuccessHoldUntilMs = 0;
 WebServer setupServer(80);
+
+static String wifiJoinFailureDetail(const String &ssid) {
+  String detail;
+  wl_status_t status = WiFi.status();
+  switch (status) {
+    case WL_IDLE_STATUS:
+      detail = "The ESP32 timed out before the join completed (status 0).";
+      break;
+    case WL_NO_SSID_AVAIL:
+      detail = "The network was not found.";
+      break;
+    case WL_CONNECT_FAILED:
+      detail = "The router rejected the password or security settings.";
+      break;
+    case WL_CONNECTION_LOST:
+      detail = "The connection was lost during authentication.";
+      break;
+    default:
+      detail = "The ESP32 could not finish joining the network (status " + String(static_cast<int>(status)) + ").";
+      break;
+  }
+
+  int count = WiFi.scanNetworks(false, false);
+  int matches = 0;
+  int bestRssi = -127;
+  int bestChannel = 0;
+  if (count > 0) {
+    for (int i = 0; i < count; i++) {
+      if (WiFi.SSID(i) == ssid) {
+        matches++;
+        int rssi = WiFi.RSSI(i);
+        if (rssi > bestRssi) {
+          bestRssi = rssi;
+          bestChannel = WiFi.channel(i);
+        }
+      }
+    }
+  }
+  WiFi.scanDelete();
+
+  if (matches > 0) {
+    detail += " The network is visible (signal " + String(bestRssi) + " dBm, channel " + String(bestChannel) + ").";
+  } else {
+    detail += " The network was not visible in the ESP32's scan; check the exact SSID and that the router is broadcasting it on a band supported by this ESP32.";
+  }
+  return detail;
+}
 
 static String wifiFailureText(const String &ssid, bool connected, bool local) {
   if (!connected) {
-    return "Could not join Wi-Fi \"" + ssid + "\". Check the name, password, and 2.4 GHz signal.";
+    return "Could not join Wi-Fi \"" + ssid + "\". " + wifiJoinFailureDetail(ssid) + " Check the password and try again.";
   }
   if (local) {
     return "Joined Wi-Fi \"" + ssid + "\" but the backend at " + apiBaseUrl + " was not reachable.";
@@ -982,7 +1044,7 @@ static bool validateWifiInput(const String &rawSsid, const String &password, Str
     return false;
   }
   if (password.length() != 0 && (password.length() < 8 || password.length() > 63)) {
-    error = "password must be 8-63 characters for WPA/WPA2, or empty for an open network.";
+    error = "password must be 8-63 characters for a secured network, or empty for an open network.";
     return false;
   }
   return true;
@@ -1024,7 +1086,7 @@ static void handleSetupRoot() {
   doc["name"] = "Compressor Monitor setup";
   doc["deviceId"] = deviceId;
   doc["firmwareVersion"] = FIRMWARE_VERSION;
-  doc["endpoints"] = "GET /api/status, POST /api/wifi";
+  doc["endpoints"] = "GET /api/status, GET /api/scan, POST /api/wifi";
   String body;
   serializeJson(doc, body);
   sendSetupJson(200, body);
@@ -1046,10 +1108,17 @@ static void handleSetupStatus() {
   doc["setupApSsid"] = setupApActive ? setupApSsid : "";
   doc["connecting"] = wifiPhase != WIFI_PHASE_IDLE || localWifiQueued;
   doc["staConnected"] = WiFi.status() == WL_CONNECTED;
+  doc["supports5GHz"] = wifiSupports5GHz();
+  doc["bandMode"] = wifiBandModeText();
   if (setupLastError.length() > 0) {
     doc["lastError"] = setupLastError;
   } else {
     doc["lastError"] = nullptr;
+  }
+  if (setupLastApplyStatus.length() > 0) {
+    doc["lastApplyStatus"] = setupLastApplyStatus;
+  } else {
+    doc["lastApplyStatus"] = nullptr;
   }
   String body;
   serializeJson(doc, body);
@@ -1094,6 +1163,8 @@ static void handleSetupWifiPost() {
   queuedLocalPassword = password;
   localWifiQueued = true;
   setupLastError = "";
+  setupLastApplyStatus = "";
+  setupSuccessHoldUntilMs = 0;
 
   JsonDocument response;
   response["accepted"] = true;
@@ -1101,6 +1172,51 @@ static void handleSetupWifiPost() {
   String body;
   serializeJson(response, body);
   sendSetupJson(202, body);
+}
+
+static void handleSetupScan() {
+  JsonDocument doc;
+  JsonArray networks = doc["networks"].to<JsonArray>();
+  int count = WiFi.scanNetworks(false, false);
+  if (count > 0) {
+    for (int i = 0; i < count; i++) {
+      String ssid = WiFi.SSID(i);
+      if (ssid.length() == 0 || ssid == setupApSsid) continue;
+
+      // Keep the strongest entry when the router advertises the same SSID
+      // from several access points.
+      JsonObject existing;
+      bool duplicate = false;
+      for (size_t j = 0; j < networks.size(); j++) {
+        JsonObject item = networks[j];
+        const char *itemSsid = item["ssid"].as<const char*>();
+        if (itemSsid != nullptr && ssid == itemSsid) {
+          existing = item;
+          duplicate = true;
+          break;
+        }
+      }
+      int rssi = WiFi.RSSI(i);
+      if (duplicate) {
+        if (rssi > existing["rssi"].as<int>()) {
+          existing["rssi"] = rssi;
+          existing["channel"] = WiFi.channel(i);
+          existing["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+        }
+        continue;
+      }
+
+      JsonObject item = networks.add<JsonObject>();
+      item["ssid"] = ssid;
+      item["rssi"] = rssi;
+      item["channel"] = WiFi.channel(i);
+      item["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    }
+  }
+  WiFi.scanDelete();
+  String body;
+  serializeJson(doc, body);
+  sendSetupJson(200, body);
 }
 
 static void handleSetupNotFound() {
@@ -1111,6 +1227,8 @@ static void registerSetupRoutes() {
   setupServer.on("/", HTTP_GET, handleSetupRoot);
   setupServer.on("/api/status", HTTP_OPTIONS, handleSetupOptions);
   setupServer.on("/api/status", HTTP_GET, handleSetupStatus);
+  setupServer.on("/api/scan", HTTP_OPTIONS, handleSetupOptions);
+  setupServer.on("/api/scan", HTTP_GET, handleSetupScan);
   setupServer.on("/api/wifi", HTTP_OPTIONS, handleSetupOptions);
   setupServer.on("/api/wifi", HTTP_POST, handleSetupWifiPost);
   setupServer.onNotFound(handleSetupNotFound);
@@ -1126,6 +1244,7 @@ void updateSetupServer() {
 static void startSetupAP() {
   if (setupApActive) return;
   WiFi.mode(wifiSsid.length() > 0 ? WIFI_AP_STA : WIFI_AP);
+  enableWifiBands();
   size_t apPasswordLength = strlen(SETUP_AP_PASSWORD);
   bool protectedAp = apPasswordLength >= 8 && apPasswordLength <= 63;
   if (protectedAp) {
@@ -1159,13 +1278,50 @@ static void stopSetupAP() {
   }
   WiFi.softAPdisconnect(true);
   setupApActive = false;
+  setupLastApplyStatus = "";
+  setupSuccessHoldUntilMs = 0;
   WiFi.mode(WIFI_STA);
   Serial.println("[wifi] Setup hotspot stopped.");
 }
 
 // ---- candidate apply / revert ----
 
+// Dual-band ESP32 variants (ESP32-C5) can use both 2.4 GHz and 5 GHz. The
+// 2.4 GHz-only variants compile this as a no-op, so the same sketch works on
+// both radio types.
+static bool wifiSupports5GHz() {
+#if defined(SOC_WIFI_SUPPORT_5G) && SOC_WIFI_SUPPORT_5G
+  return true;
+#else
+  return false;
+#endif
+}
+
+static void enableWifiBands() {
+#if defined(SOC_WIFI_SUPPORT_5G) && SOC_WIFI_SUPPORT_5G
+  WiFi.setBandMode(WIFI_BAND_MODE_AUTO);
+#endif
+}
+
+static const char *wifiBandModeText() {
+#if defined(SOC_WIFI_SUPPORT_5G) && SOC_WIFI_SUPPORT_5G
+  if (!WiFi.STA.started() && !WiFi.AP.started()) return "2.4 + 5 GHz (auto)";
+  switch (WiFi.getBandMode()) {
+    case WIFI_BAND_MODE_5G_ONLY:
+      return "5 GHz only";
+    case WIFI_BAND_MODE_2G_ONLY:
+      return "2.4 GHz only";
+    default:
+      return "2.4 + 5 GHz (auto)";
+  }
+#else
+  return "2.4 GHz only";
+#endif
+}
+
 static void beginWifiCandidate(const String &ssid, const String &password, const String &requestId, bool local) {
+  setupLastApplyStatus = "";
+  setupSuccessHoldUntilMs = 0;
   previousSsid = wifiSsid;
   previousPassword = wifiPassword;
   previousRequestId = lastWifiRequestId;
@@ -1187,6 +1343,7 @@ static void beginWifiCandidate(const String &ssid, const String &password, const
   } else {
     WiFi.mode(WIFI_STA);
   }
+  enableWifiBands();
   WiFi.disconnect();
   WiFi.begin(candidateSsid.c_str(), candidatePassword.length() > 0 ? candidatePassword.c_str() : nullptr);
 }
@@ -1219,11 +1376,21 @@ static void finishWifiCandidateSuccess() {
   Serial.print("[wifi] Applied Wi-Fi SSID ");
   Serial.print(wifiSsid);
   Serial.println(local ? " (local setup)." : " (backend request).");
-  clearWifiCandidateSecrets();
+
+  if (local && setupApActive) {
+    // Hold the setup AP and its local API open briefly so the app can confirm
+    // the successful join before the hotspot disappears.
+    setupLastApplyStatus = "applied";
+    setupSuccessHoldUntilMs = millis() + SETUP_SUCCESS_HOLD_MS;
+    Serial.println("[wifi] Local setup confirmed; holding hotspot for app confirmation.");
+    clearWifiCandidateSecrets();
+    return;
+  }
 
   if (setupApActive) {
     stopSetupAP();
   }
+  clearWifiCandidateSecrets();
 }
 
 static void failWifiCandidate() {
@@ -1232,6 +1399,8 @@ static void failWifiCandidate() {
   String failedRequestId = candidateRequestId;
   String failedSsid = candidateSsid;
   String message = wifiFailureText(failedSsid, connected, local);
+  setupLastApplyStatus = "";
+  setupSuccessHoldUntilMs = 0;
 
   // If the remote request was already committed to NVS while probing backend
   // reachability, roll NVS and RAM back to the previous working credentials.
@@ -1329,7 +1498,7 @@ static void handleWifiCandidateProgress() {
     }
   }
 
-  if (deadlineActive(candidateDeadlineMs, now)) {
+  if (deadlinePassed(candidateDeadlineMs, now)) {
     failWifiCandidate();
   }
 }
@@ -1369,9 +1538,14 @@ static void pollWifiConfig() {
       setupModeRequested = true;
       prefs.putBool("setup_mode_requested", true);
       setupLastError = "";
+      setupLastApplyStatus = "";
+      setupSuccessHoldUntilMs = 0;
       startSetupAP();
       Serial.println("[wifi] Setup mode requested by the app.");
     } else if (!setupApActive) {
+      setupLastError = "";
+      setupLastApplyStatus = "";
+      setupSuccessHoldUntilMs = 0;
       startSetupAP();
     }
     sendWifiAck(requestId, "applied", "");
@@ -1425,6 +1599,11 @@ void updateWiFi() {
     return;
   }
 
+  if (setupSuccessHoldUntilMs != 0 && deadlinePassed(setupSuccessHoldUntilMs, millis())) {
+    setupSuccessHoldUntilMs = 0;
+    if (setupApActive) stopSetupAP();
+  }
+
   if (localWifiQueued) {
     String ssid = queuedLocalSsid;
     String password = queuedLocalPassword;
@@ -1449,7 +1628,7 @@ void updateWiFi() {
       Serial.println(WiFi.localIP());
     }
     wifiConnectAttempts = 0;
-    if (setupApActive && !setupModeRequested) {
+    if (setupApActive && !setupModeRequested && setupSuccessHoldUntilMs == 0) {
       stopSetupAP();
     }
 
@@ -1492,6 +1671,7 @@ void updateWiFi() {
   if (!setupApActive) {
     WiFi.mode(WIFI_STA);
   }
+  enableWifiBands();
   WiFi.disconnect();
   WiFi.begin(wifiSsid.c_str(), wifiPassword.length() > 0 ? wifiPassword.c_str() : nullptr);
 }

@@ -20,9 +20,9 @@ Each channel keeps its own startup no-load calibration (`CALIBRATION_WINDOWS=5`)
    - `RTClib` (tested with 2.1.4)
    - `ArduinoJson` (tested with 7.4.3)
    - ESP32 board package `esp32:esp32` (tested with 3.3.12)
-2. Copy `CompressorMonitorNet/esp32_secrets.h.example` to `CompressorMonitorNet/esp32_secrets.h` and fill in:
+2. Edit the configuration block at the top of `CompressorMonitorNet/CompressorMonitorNet.ino` directly (no separate secrets header):
    - `API_BASE_URL`, e.g. `https://electricity-monitoring-system-0sfu.onrender.com` (hosted backend, default) or `http://192.168.1.10:3000` (local backend)
-   - optional `WIFI_SSID` / `WIFI_PASSWORD` (2.4 GHz network) as initial fallback; leave empty to provision Wi-Fi from the app
+   - optional `WIFI_SSID` / `WIFI_PASSWORD` as initial fallback; leave empty to provision Wi-Fi from the app
    - optional `SETUP_AP_SSID` (default `Compressor_Monitor_Setup`) for the temporary setup hotspot
    - optional `SETUP_AP_PASSWORD` (8-63 characters) to protect the local setup hotspot; open by default
    - optional `DEVICE_ID` override
@@ -39,11 +39,10 @@ No user account, token, or device registration is needed. The firmware derives a
 
 ## Setting Wi-Fi from the app
 
-The dashboard's **ESP32 Wi-Fi** card has two paths:
+Wi-Fi is configured through the guided setup workflow:
 
-- **Send via backend** — while the ESP32 is online and polling the backend, the app queues the SSID/password on the backend. The ESP32 fetches it (`GET /api/devices/:id/wifi-config`), tries the new network, verifies the backend is reachable, and only then saves the credentials to NVS and ACKs `applied`. On failure it rolls back to the previous credentials, ACKs `failed`, and the app shows the reason. The password is kept only in backend RAM until the ACK, is never returned to the app, and is never written to `registry.json` or logs.
-- **Guided setup hotspot** - when no Wi-Fi is saved or joining the saved network fails twice (for example after a router password change), the ESP32 starts a temporary access point named `Compressor_Monitor_Setup` (configurable with `SETUP_AP_SSID`) at `http://192.168.4.1`. Join it on the phone; the app detects the hotspot and opens the guided setup screen automatically. Enter the customer's Wi-Fi credentials there: the ESP32 tests and saves them to NVS, then closes the hotspot after joining. If the attempt fails it stays in setup mode, keeps the hotspot open, and reports `lastError` through `GET /api/status` to the setup screen. The hotspot is open unless `SETUP_AP_PASSWORD` (8-63 characters) is set in `esp32_secrets.h`.
-- **Reconfigure an online device** - from the Dashboard's **ESP32 Wi-Fi** card choose **Open setup hotspot**; the app queues `{ "action": "setup" }` through the backend and the firmware opens `Compressor_Monitor_Setup` alongside its current station connection until new credentials are applied.
+- **Guided setup hotspot** - when no Wi-Fi is saved or joining the saved network fails twice (for example after a router password change), the ESP32 starts a temporary access point named `Compressor_Monitor_Setup` (configurable with `SETUP_AP_SSID`) at `http://192.168.4.1`. Join it on the phone; the app detects the hotspot and opens the guided setup screen automatically. Scan and pick your network (or type the name) and enter the password: the ESP32 tests and saves the credentials to NVS. On success (v2.4.2+) it reports `lastApplyStatus: "applied"` and holds the hotspot open for 8 seconds so the app can show a green **Wi-Fi connected** success message, then closes the hotspot after joining. If the attempt fails it stays in setup mode, keeps the hotspot open, and reports `lastError` through `GET /api/status` to the setup screen. The hotspot is open unless `SETUP_AP_PASSWORD` (8-63 characters) is set in `CompressorMonitorNet.ino`. `GET /api/scan` lists nearby networks the ESP32 can see so the app can fill the exact SSID. A failed join reports whether the network was visible in the scan, its signal/channel, and whether the password was rejected. If the scan does not show your network, the ESP32 cannot see it on a band it supports.
+- **Reconfigure an online device** - from the guided setup screen (opened via Dashboard → **Setup & connection** → **Open setup guide**) choose **Open setup hotspot on ESP32**; the firmware opens `Compressor_Monitor_Setup` alongside its current station connection until new credentials are applied. After the new network succeeds the app shows the confirmed success message; rejoin normal Wi-Fi on the phone to return to the Dashboard.
 
 Credentials saved from either path are stored in NVS and override the compile-time `WIFI_SSID`/`WIFI_PASSWORD` on later boots.
 

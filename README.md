@@ -2,7 +2,7 @@
 
 ESP32-based compressor current monitoring with a relay backend and an Expo mobile app. The firmware measures two independent SCT-013 channels (CT1 on GPIO 34, CT2 on GPIO 35); its measurement physics are unchanged, and no power/energy/power-factor values are invented.
 
-This is a **single-user, login-free** build: there is no login, no account, no device token, and no organization. The backend is hosted on Render at **https://electricity-monitoring-system-0sfu.onrender.com** (REST over HTTPS, live updates at **wss://electricity-monitoring-system-0sfu.onrender.com/ws**). Flash the ESP32 with that backend URL (or run the backend locally), and open the app. On first launch the app opens a three-step **setup guide** (backend address → ESP32 Wi-Fi → device check-in) so the customer configures everything in one place. The backend address is prefilled with the hosted URL; a local backend can still be entered instead. For Wi-Fi setup, power on the ESP32, join its temporary `Compressor_Monitor_Setup` hotspot, and enter your Wi-Fi name and password; the app detects the hotspot automatically. The same guide can be reopened later from the Dashboard's **Setup & connection** card, and the **ESP32 Wi-Fi** card under advanced settings can change Wi-Fi through the backend or ask the device to reopen its setup hotspot.
+This is a **single-user, login-free** build: there is no login, no account, no device token, and no organization. The backend is hosted on Render at **https://electricity-monitoring-system-0sfu.onrender.com** (REST over HTTPS, live updates at **wss://electricity-monitoring-system-0sfu.onrender.com/ws**). This URL is fixed in the app; there is no in-app control to change it. Flash the ESP32 with that backend URL, and open the app. On first launch the app opens a two-step **setup guide** (ESP32 Wi-Fi → device check-in) so the customer configures Wi-Fi in one place. For Wi-Fi setup, power on the ESP32, join its temporary `Compressor_Monitor_Setup` hotspot, and enter your Wi-Fi name and password; the app detects the hotspot automatically. The same guide can be reopened later from the Dashboard's **Setup & connection** card, and **Change Wi-Fi** there opens the guided setup screen directly. On success the app shows a green **Wi-Fi connected** message once the ESP32 verifies and saves the network (firmware 2.4.2+); an online ESP32 can be asked to open its setup hotspot from the app to switch to another network.
 
 ```
 Live:     ESP32 ──HTTP──▶ backend ──WebSocket──▶ Expo app (in-memory only)
@@ -32,7 +32,7 @@ npm install
 npx expo start
 ```
 
-The setup guide pre-fills the hosted backend address and tests it with `GET /health`; live updates use `wss://electricity-monitoring-system-0sfu.onrender.com/ws`. To use a local backend instead, start it and enter its address in the guide or under **Setup & connection** → **Advanced connection settings**:
+The app is fixed to the hosted backend and derives `wss://electricity-monitoring-system-0sfu.onrender.com/ws` automatically. Its first-launch setup guide covers ESP32 Wi-Fi and device check-in. The local backend below is optional and only useful for backend development/testing (for example with the simulator); the app has no in-app setting to point at it:
 
 ```bash
 cd backend
@@ -41,7 +41,7 @@ copy .env.example .env
 npm start   # http://localhost:3000
 ```
 
-The local backend listens on port `3000` by default (`PORT` on Render). The app remembers the backend URL, and the guide can be reopened from **Setup & connection** on the Dashboard. Render free instances sleep when idle; the first request or WebSocket reconnect may take a while to wake the service.
+The local backend listens on port `3000` by default (`PORT` on Render). The setup guide can be reopened from **Setup & connection** on the Dashboard. Render free instances sleep when idle; the first request or WebSocket reconnect may take a while to wake the service.
 
 No device needs to be created. The firmware derives a stable device ID from the ESP32 chip, and the backend registers it on first contact. The app adds it automatically.
 
@@ -84,9 +84,9 @@ cd esp32/CompressorMonitorNet && arduino-cli compile --fqbn esp32:esp32:esp32 .
 ## Firmware status
 
 - `esp32/FINAL_WORKING.ino` remains the untouched measurement reference.
-- `esp32/CompressorMonitorNet/` is the networked dual-channel firmware: same measurement and calibration code plus unified CSV v2 sequence numbers, UTC/SNTP timing, Wi-Fi/TLS, app-driven Wi-Fi provisioning (backend relay + local setup hotspot, NVS persistence and rollback), live reporting, and SD-card history sync. See [`esp32/README.md`](esp32/README.md).
+- `esp32/CompressorMonitorNet/` is the networked dual-channel firmware: same measurement and calibration code plus unified CSV v2 sequence numbers, UTC/SNTP timing, Wi-Fi/TLS, guided setup-hotspot provisioning (NVS persistence and rollback), live reporting, and SD-card history sync. See [`esp32/README.md`](esp32/README.md).
 - The protocol and failure behavior are documented in [`docs/ESP32_INTEGRATION.md`](docs/ESP32_INTEGRATION.md).
 
 ## Security note
 
-There is no authentication by design, for personal use on a trusted network. Do not expose the backend port or the open ESP32 setup hotspot to the internet. Pending Wi-Fi passwords are held only in backend RAM until the ESP32 applies/rejects them and are never returned to the app, written to `registry.json`, logged, or broadcast over WebSocket; applied credentials are persisted in ESP32 NVS (and roll back on failure). Set `SETUP_AP_PASSWORD` in `esp32_secrets.h` to require WPA2 on the `Compressor_Monitor_Setup` hotspot (open by default).
+There is no authentication by design, for personal use on a trusted network. Do not expose the backend port or the open ESP32 setup hotspot to the internet. Pending Wi-Fi passwords are held only in backend RAM until the ESP32 applies/rejects them and are never returned to the app, written to `registry.json`, logged, or broadcast over WebSocket; applied credentials are persisted in ESP32 NVS (and roll back on failure). Set `SETUP_AP_PASSWORD` in `CompressorMonitorNet.ino` to require WPA2 on the `Compressor_Monitor_Setup` hotspot (open by default).

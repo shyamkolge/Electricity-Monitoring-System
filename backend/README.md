@@ -85,7 +85,7 @@ Check that it is reachable from the phone/ESP32 using your computer's LAN IP, e.
 There is nothing to create. The firmware only needs:
 
 - `API_BASE_URL`, e.g. `https://electricity-monitoring-system-0sfu.onrender.com` (hosted) or `http://192.168.1.10:3000` (local)
-- Optional initial Wi-Fi SSID/password in `esp32_secrets.h`, or none at all when provisioning Wi-Fi from the app's **ESP32 Wi-Fi** card (through this backend while online, or through the device's local setup hotspot at `http://192.168.4.1`).
+- Optional initial Wi-Fi SSID/password in the `CompressorMonitorNet.ino` configuration block, or none at all when provisioning Wi-Fi through the device's local setup hotspot at `http://192.168.4.1`.
 
 The firmware derives a stable ID from the ESP32 chip (`cmp_<12 hex>`). On its first `POST /live` (or heartbeat/sync request) the backend creates the device with a friendly name (`Compressor`, `Compressor 2`, …). Connected apps receive a `device_status` message and add it to the device list automatically.
 
@@ -235,7 +235,7 @@ wss://electricity-monitoring-system-0sfu.onrender.com/ws   (hosted)
 ws://localhost:3000/ws                                     (local)
 ```
 
-The app derives this from its configured backend URL: `https://` → `wss://`, `http://` → `ws://`, same host, path `/ws`. No token is required.
+The app is fixed to the hosted backend and derives `wss://electricity-monitoring-system-0sfu.onrender.com/ws` automatically: `https://` → `wss://`, same host, path `/ws`. No token is required.
 
 Client messages:
 

@@ -32,7 +32,7 @@
 #define SETUP_AP_SSID "Compressor_Monitor_Setup"
 #endif
 #ifndef API_BASE_URL
-#define API_BASE_URL "http://192.168.1.10:3000"
+#define API_BASE_URL "https://electricity-monitoring-system-0sfu.onrender.com"
 #endif
 #ifndef DEVICE_ID
 #define DEVICE_ID ""

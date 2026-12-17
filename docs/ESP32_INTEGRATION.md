@@ -83,7 +83,7 @@ Rules:
 | `WIFI_SSID`, `WIFI_PASSWORD` | Optional initial 2.4 GHz station credentials. Leave empty to start directly in local setup hotspot mode. Kept as fallback until NVS credentials are saved from the app. |
 | `SETUP_AP_SSID` | Name of the temporary setup hotspot. Defaults to `Compressor_Monitor_Setup`. |
 | `SETUP_AP_PASSWORD` | Optional WPA2 password (8-63 characters) for the setup hotspot. Leave empty for an open hotspot. |
-| `API_BASE_URL` | `http://<computer-LAN-IP>:3000` or `https://host` |
+| `API_BASE_URL` | Default hosted `https://electricity-monitoring-system-0sfu.onrender.com`; can be set to `http://<computer-LAN-IP>:3000` or another `https://host` |
 | `TLS_CA_CERT` | Optional PEM; enables certificate validation |
 | `DEVICE_ID` | Optional override; defaults to `cmp_` + the chip's 12-hex MAC |
 

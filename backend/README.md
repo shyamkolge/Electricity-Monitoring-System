@@ -2,7 +2,7 @@
 
 Express 5 (ESM) relay and coordination service for the ESP32 compressor current monitor and the Expo app.
 
-This build is **single-user and LAN-only**. There is no login, no user account, no device token, and no organization. Devices are registered automatically the first time they contact the backend.
+This build is **single-user and login-free**. There is no login, no user account, no device token, and no organization. Devices are registered automatically the first time they contact the backend. It is hosted on Render at **https://electricity-monitoring-system-0sfu.onrender.com** and can also be run locally for development.
 
 ## What this service does
 
@@ -53,6 +53,20 @@ With the included `.env`, the server listens on `http://localhost:3000` and expo
 
 Check that it is reachable from the phone/ESP32 using your computer's LAN IP, e.g. `http://192.168.1.10:3000/health`.
 
+## Hosted deployment (Render)
+
+| Endpoint | URL |
+| --- | --- |
+| REST base | `https://electricity-monitoring-system-0sfu.onrender.com` |
+| Health check | `https://electricity-monitoring-system-0sfu.onrender.com/health` |
+| Live WebSocket | `wss://electricity-monitoring-system-0sfu.onrender.com/ws` |
+
+- Render provides `PORT`; the server already honors it, binds all interfaces, serves CORS (`CORS_ORIGIN=*` by default), and upgrades `/ws` on the same HTTPS service. No extra TLS/proxy configuration is required.
+- The app defaults to this URL (see `app/src/constants/config.ts`) and derives `wss://…/ws` automatically. The ESP32 firmware should use `API_BASE_URL` = `https://electricity-monitoring-system-0sfu.onrender.com` (TLS is enabled automatically for `https://`; set `TLS_CA_CERT` to validate the certificate or the firmware falls back to `setInsecure()` with a boot warning).
+- Live state, sync sessions, and pending Wi-Fi credentials are in memory only. `data/registry.json` holds static device metadata; on Render's ephemeral filesystem it can reset on redeploy/restart, and a device re-registers automatically on its next contact.
+- Render free instances sleep when idle. The first HTTP request or WebSocket reconnect can be delayed while the service wakes; the app retries WebSocket connections with backoff up to 30 seconds.
+- The service has no authentication by design. The hosted URL is public, so keep it private or place it behind an authenticated proxy if that is not acceptable.
+
 ## Environment
 
 | Variable | Default | Purpose |
@@ -70,7 +84,7 @@ Check that it is reachable from the phone/ESP32 using your computer's LAN IP, e.
 
 There is nothing to create. The firmware only needs:
 
-- `API_BASE_URL`, e.g. `http://192.168.1.10:3000`
+- `API_BASE_URL`, e.g. `https://electricity-monitoring-system-0sfu.onrender.com` (hosted) or `http://192.168.1.10:3000` (local)
 - Optional initial Wi-Fi SSID/password in `esp32_secrets.h`, or none at all when provisioning Wi-Fi from the app's **ESP32 Wi-Fi** card (through this backend while online, or through the device's local setup hotspot at `http://192.168.4.1`).
 
 The firmware derives a stable ID from the ESP32 chip (`cmp_<12 hex>`). On its first `POST /live` (or heartbeat/sync request) the backend creates the device with a friendly name (`Compressor`, `Compressor 2`, …). Connected apps receive a `device_status` message and add it to the device list automatically.
@@ -217,10 +231,11 @@ If no device has joined a network (first-time setup or changed router password),
 Connect to:
 
 ```
-ws://<backend-host>:3000/ws
+wss://electricity-monitoring-system-0sfu.onrender.com/ws   (hosted)
+ws://localhost:3000/ws                                     (local)
 ```
 
-No token is required.
+The app derives this from its configured backend URL: `https://` → `wss://`, `http://` → `ws://`, same host, path `/ws`. No token is required.
 
 Client messages:
 

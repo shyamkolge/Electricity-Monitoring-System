@@ -2,7 +2,7 @@
 
 ESP32-based compressor current monitoring with a relay backend and an Expo mobile app. The firmware measures two independent SCT-013 channels (CT1 on GPIO 34, CT2 on GPIO 35); its measurement physics are unchanged, and no power/energy/power-factor values are invented.
 
-This is a **single-user, LAN-only** build: there is no login, no account, no device token, and no organization. Start the backend, flash the ESP32 with the backend URL (and optionally initial Wi-Fi), and open the app. For first-time setup, power on the ESP32, join its temporary `Compressor_Monitor_Setup` hotspot, and the app detects it and opens the guided setup screen where you enter your Wi-Fi name and password. While the ESP32 is online, the Dashboard's **ESP32 Wi-Fi** card can change its Wi-Fi through the backend or ask it to reopen the setup hotspot.
+This is a **single-user, login-free** build: there is no login, no account, no device token, and no organization. The backend is hosted on Render at **https://electricity-monitoring-system-0sfu.onrender.com** (REST over HTTPS, live updates at **wss://electricity-monitoring-system-0sfu.onrender.com/ws**). Flash the ESP32 with that backend URL (or run the backend locally), and open the app. On first launch the app opens a three-step **setup guide** (backend address → ESP32 Wi-Fi → device check-in) so the customer configures everything in one place. The backend address is prefilled with the hosted URL; a local backend can still be entered instead. For Wi-Fi setup, power on the ESP32, join its temporary `Compressor_Monitor_Setup` hotspot, and enter your Wi-Fi name and password; the app detects the hotspot automatically. The same guide can be reopened later from the Dashboard's **Setup & connection** card, and the **ESP32 Wi-Fi** card under advanced settings can change Wi-Fi through the backend or ask the device to reopen its setup hotspot.
 
 ```
 Live:     ESP32 ──HTTP──▶ backend ──WebSocket──▶ Expo app (in-memory only)
@@ -23,20 +23,25 @@ The backend never stores historical readings. The SD card is the source, the pho
 
 ## Quick start
 
-```bash
-# terminal 1 — backend
-cd backend
-npm install
-copy .env.example .env
-npm start
+The app connects to the hosted backend by default, so only the app is required:
 
-# terminal 2 — mobile app
+```bash
+# mobile app — points at https://electricity-monitoring-system-0sfu.onrender.com
 cd app
 npm install
 npx expo start
 ```
 
-The backend listens on port `3000` by default. On a physical phone, open the Dashboard and set **Backend connection** to `http://<computer-LAN-IP>:3000`; the app remembers it.
+The setup guide pre-fills the hosted backend address and tests it with `GET /health`; live updates use `wss://electricity-monitoring-system-0sfu.onrender.com/ws`. To use a local backend instead, start it and enter its address in the guide or under **Setup & connection** → **Advanced connection settings**:
+
+```bash
+cd backend
+npm install
+copy .env.example .env
+npm start   # http://localhost:3000
+```
+
+The local backend listens on port `3000` by default (`PORT` on Render). The app remembers the backend URL, and the guide can be reopened from **Setup & connection** on the Dashboard. Render free instances sleep when idle; the first request or WebSocket reconnect may take a while to wake the service.
 
 No device needs to be created. The firmware derives a stable device ID from the ESP32 chip, and the backend registers it on first contact. The app adds it automatically.
 

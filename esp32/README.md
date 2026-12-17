@@ -21,13 +21,13 @@ Each channel keeps its own startup no-load calibration (`CALIBRATION_WINDOWS=5`)
    - `ArduinoJson` (tested with 7.4.3)
    - ESP32 board package `esp32:esp32` (tested with 3.3.12)
 2. Copy `CompressorMonitorNet/esp32_secrets.h.example` to `CompressorMonitorNet/esp32_secrets.h` and fill in:
-   - `API_BASE_URL`, e.g. `http://192.168.1.10:3000` (the computer running the backend)
+   - `API_BASE_URL`, e.g. `https://electricity-monitoring-system-0sfu.onrender.com` (hosted backend, default) or `http://192.168.1.10:3000` (local backend)
    - optional `WIFI_SSID` / `WIFI_PASSWORD` (2.4 GHz network) as initial fallback; leave empty to provision Wi-Fi from the app
    - optional `SETUP_AP_SSID` (default `Compressor_Monitor_Setup`) for the temporary setup hotspot
    - optional `SETUP_AP_PASSWORD` (8-63 characters) to protect the local setup hotspot; open by default
    - optional `DEVICE_ID` override
    - optional `TLS_CA_CERT` for HTTPS certificate validation
-3. Start the backend (`cd backend && npm start`).
+3. Start the backend if you are using a local copy (`cd backend && npm start`); the hosted backend at `https://electricity-monitoring-system-0sfu.onrender.com` is used by default.
 4. Compile and upload `CompressorMonitorNet/CompressorMonitorNet.ino` with the Arduino IDE or `arduino-cli`:
 
 ```bash

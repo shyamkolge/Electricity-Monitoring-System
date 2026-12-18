@@ -217,7 +217,7 @@ Sync sessions are intentionally in memory. If the backend restarts during a sync
 
 ## Wi-Fi provisioning
 
-The app's **ESP32 Wi-Fi** card queues `{ ssid, password }` for a device:
+The app's **Change Wi-Fi** flow queues `{ ssid, password }` for a device:
 
 1. `POST /api/devices/:deviceId/wifi` validates SSID (1-32 bytes after trim) and password (empty for open network, or 8-63 characters) and stores a pending request in process memory only. `GET /api/devices/:deviceId/wifi` returns status/metadata only; the password is never returned to the app, broadcast over WebSocket, written to `registry.json`, or logged.
 2. The ESP32 polls `GET /api/devices/:deviceId/wifi-config`. Delivery is idempotent: until the device ACKs, repeated fetches return the same request ID/SSID/password (status becomes `delivered`), so a lost response or reboot cannot lose the credentials.

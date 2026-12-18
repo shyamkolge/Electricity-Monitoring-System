@@ -74,7 +74,7 @@ Sequence,Timestamp_ISO,Date,Time,Measured_RMS_V,Corrected_RMS_V,Current_A,Measur
 
 ## Timing and behavior
 
-- Live `POST /api/devices/{id}/live` about every 5 s (both channels, optional fields for a faulted channel).
+- Live `POST /api/devices/{id}/live` once per measurement cycle (about every 1 s; both channels, optional fields for a faulted channel).
 - Sync poll `GET /api/devices/{id}/sync/request` about every 3 s; batches cap at 100 records.
 - Wi-Fi provisioning poll `GET /api/devices/{id}/wifi-config` about every 5 s; setup hotspot status/API served locally while the AP is active.
 - Heartbeat `POST /api/devices/{id}/heartbeat` every 15 s while the RTC clock is invalid.

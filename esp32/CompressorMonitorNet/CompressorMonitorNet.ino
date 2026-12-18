@@ -52,14 +52,14 @@
 // FINAL_WORKING.ino. Nothing about the CT physics is changed here.
 // ==========================================
 
-static const char *FIRMWARE_VERSION = "2.4.2";
+static const char *FIRMWARE_VERSION = "2.4.3";
 static const char *LOG_FILE_V2 = "/current_log_v2.csv";
 static const char *CSV_HEADER_V2 =
   "Sequence,Timestamp_ISO,Date,Time,"
   "Measured_RMS_V,Corrected_RMS_V,Current_A,"
   "Measured_RMS_V_2,Corrected_RMS_V_2,Current_A_2";
 
-static const uint32_t LIVE_INTERVAL_MS = 5000;
+static const uint32_t LIVE_INTERVAL_MS = 1000;
 static const uint32_t SYNC_POLL_INTERVAL_MS = 3000;
 static const uint32_t HEARTBEAT_INTERVAL_MS = 15000;
 static const uint32_t WIFI_RETRY_MS = 15000;

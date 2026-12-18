@@ -33,7 +33,7 @@ Per channel, from `FINAL_WORKING.ino`:
 | Clock | DS3231 is treated as UTC; SNTP corrects it when internet access exists |
 | Provisioning | Customer workflow from the app: a device with no saved Wi-Fi (or after repeated connection failures) opens the `Compressor_Monitor_Setup` hotspot; the phone detects it and opens a guided setup screen. Credentials posted to the hotspot are tested, stored in NVS, and the hotspot closes after the device joins. While online, the app can alternatively send credentials directly through the backend (`POST /api/devices/:id/wifi` → `/wifi-config` → `/wifi-ack`) without switching the phone off its normal network; asking the device to reopen the setup hotspot remains a fallback. Backend URL and optional initial Wi-Fi live directly in `CompressorMonitorNet.ino`; device ID is derived from the ESP32 chip and the backend auto-registers it |
 | TLS | Plain HTTP for bench/LAN; `https://` support with optional pinned CA, otherwise `setInsecure()` with a boot warning |
-| Live cadence | every 5 s |
+| Live cadence | every 1 s (one report per measurement cycle) |
 | Sync poll | every 3 s |
 | Batch size | device caps at 100 rows (backend accepts up to 500) |
 | Retention | none — acknowledged rows are never deleted automatically |
@@ -150,7 +150,7 @@ No authentication header is sent. Only 2xx responses advance local state. A
 `403` means the device was disabled in the backend; a `401` indicates a wrong
 backend address or proxy.
 
-### 6.1 Live reading — every 5 s
+### 6.1 Live reading - every 1 s
 
 ```http
 POST /api/devices/{deviceId}/live
